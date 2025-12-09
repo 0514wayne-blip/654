@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>撲克牌記憶配對遊戲</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a1a2e; /* 深夜藍背景 */
+            color: #e4e4e7;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .card-container {
+            perspective: 1000px;
+            width: 80px;
+            height: 120px;
+            cursor: pointer;
+        }
+        .card {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 0.5s;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
+        }
+        .card.flipped {
+            transform: rotateY(180deg);
+        }
+        .card-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 2rem;
+            font-weight: bold;
+            border-radius: 8px;
+        }
+        .card-back {
+            background-color: #e94560; /* 亮紅色背蓋 */
+            color: #ffffff;
+            /* 輕微的紋理或圖案可以讓它看起來更像卡牌 */
+            background-image: linear-gradient(135deg, rgba(0,0,0,0.1) 25%, transparent 25%, transparent 50%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.1) 75%, transparent 75%, transparent);
+            background-size: 20px 20px;
+            border: 3px solid #f9f9f9;
+        }
+        .card-front {
+            background-color: #f7f7f7; /* 淺色正面 */
+            color: #1a1a2e;
+            transform: rotateY(180deg);
+            border: 1px solid #ccc;
+        }
+        .card.matched {
+            pointer-events: none;
+            opacity: 0.5; /* 成功配對後變暗 */
+            transition: opacity 1s;
+        }
+        #game-board {
+            max-width: 600px;
+        }
+    </style>
+</head>
+<body class="p-4">
+
+    <div id="app-container" class="bg-gray-800 p-6 sm:p-8 rounded-xl shadow-2xl w-full max-w-xl flex flex-col items-center">
+        <h1 class="text-3xl font-extrabold mb-4 text-pink-400">記憶配對遊戲</h1>
+        <p class="text-gray-400 mb-6 text-center">翻開卡牌，找出所有配對！完成後可獲得折扣碼。</p>
+
+        <!-- 遊戲板 -->
+        <div id="game-board" class="grid grid-cols-4 gap-3 md:gap-4 mb-6 w-full">
+            <!-- 卡牌將由 JavaScript 動態生成 -->
+        </div>
+
+        <!-- 遊戲資訊/結果顯示區 -->
+        <div id="status-area" class="w-full text-center">
+            <p id="moves-counter" class="text-xl font-semibold text-purple-300 mb-4">步數: 0</p>
+            
+            <div id="game-message" class="text-xl font-bold mb-4 min-h-[30px]">
+                點擊任一卡牌開始遊戲！
+            </div>
+
+            <!-- 折扣碼結果區 -->
+            <div id="discount-code-area" class="hidden bg-green-900 p-4 rounded-lg border-2 border-green-400 shadow-lg">
+                <p class="text-2xl font-bold text-green-300 mb-2">恭喜！遊戲完成！</p>
+                <p class="text-lg text-green-100 mb-3">您的專屬折扣碼：</p>
+                <div class="flex justify-center items-center gap-2">
+                    <span id="discount-code" class="text-3xl font-mono tracking-wider text-yellow-300 bg-gray-700 p-3 rounded-md select-all"></span>
+                    <button onclick="copyCode()" class="bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold py-2 px-3 rounded-lg transition duration-200 shadow-md transform hover:scale-105">
+                        複製
+                    </button>
+                </div>
+                <p id="copy-status" class="text-sm mt-2 text-yellow-200 min-h-[20px]"></p>
+            </div>
+            
+            <!-- 重玩按鈕 -->
+            <button onclick="startGame()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-xl transition duration-300 shadow-lg transform hover:scale-105 mt-4">
+                重新開始
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // 確保在 Canvas 環境中能夠使用 UUID
+        if (typeof crypto.randomUUID === 'undefined') {
+            crypto.randomUUID = () => {
+                return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                    var r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+                    return v.toString(16);
+                });
+            };
+        }
+
+        const gameBoard = document.getElementById('game-board');
+        const movesCounter = document.getElementById('moves-counter');
+        const gameMessage = document.getElementById('game-message');
+        const discountCodeArea = document.getElementById('discount-code-area');
+        const discountCodeDisplay = document.getElementById('discount-code');
+        const copyStatus = document.getElementById('copy-status');
+        
+        // 遊戲狀態
+        let cards = [];
+        let flippedCards = [];
+        let matchedPairs = 0;
+        let moves = 0;
+        let lockBoard = false; // 防止在檢查配對時翻牌
+        
+        // 卡牌內容 - 8 種符號
+        const cardSymbols = ['⭐', '🚀', '💡', '💰', '👑', '🔮', '🍀', '💎'];
+
+        /**
+         * 隨機打亂陣列順序 (Fisher-Yates)
+         * @param {Array} array - 要打亂的陣列
+         * @returns {Array} - 打亂後的陣列
+         */
+        function shuffle(array) {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex !== 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [array[currentIndex], array[randomIndex]] = [
+                    array[randomIndex], array[currentIndex]];
+            }
+            return array;
+        }
+
+        /**
+         * 產生隨機折扣碼
+         * @returns {string} 折扣碼
+         */
+        function generateDiscountCode() {
+            const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+            let result = 'GAMEWIN-';
+            const codeLength = 8;
+            for (let i = 0; i < codeLength; i++) {
+                result += characters.charAt(Math.floor(Math.random() * characters.length));
+            }
+            return result;
+        }
+
+        /**
+         * 檢查遊戲是否結束
+         */
+        function checkGameOver() {
+            if (matchedPairs === cardSymbols.length) {
+                gameMessage.textContent = '太棒了！您完成了所有配對！';
+                const code = generateDiscountCode();
+                discountCodeDisplay.textContent = code;
+                discountCodeArea.classList.remove('hidden');
+                copyStatus.textContent = '';
+            }
+        }
+
+        /**
+         * 處理卡牌點擊事件
+         * @param {number} index - 被點擊卡牌的索引
+         * @param {HTMLElement} cardElement - 被點擊的卡牌元素
+         */
+        function flipCard(index, cardElement) {
+            // 檢查是否鎖定、是否已配對、是否已翻開
+            if (lockBoard || cards[index].matched || cardElement.classList.contains('flipped')) {
+                return;
+            }
+
+            cardElement.classList.add('flipped');
+            flippedCards.push({ index, element: cardElement, symbol: cards[index].symbol });
+            moves++;
+            movesCounter.textContent = `步數: ${moves}`;
+            gameMessage.textContent = '繼續找配對...';
+
+            // 如果翻開了兩張卡牌
+            if (flippedCards.length === 2) {
+                lockBoard = true;
+                setTimeout(checkForMatch, 1000); // 延遲檢查配對
+            }
+        }
+
+        /**
+         * 檢查翻開的兩張卡牌是否配對
+         */
+        function checkForMatch() {
+            const [card1, card2] = flippedCards;
+            
+            if (card1.symbol === card2.symbol) {
+                // 配對成功
+                card1.element.classList.add('matched');
+                card2.element.classList.add('matched');
+                cards[card1.index].matched = true;
+                cards[card2.index].matched = true;
+                matchedPairs++;
+                gameMessage.textContent = '配對成功！🎉';
+                
+                checkGameOver();
+            } else {
+                // 配對失敗，蓋回去
+                card1.element.classList.remove('flipped');
+                card2.element.classList.remove('flipped');
+                gameMessage.textContent = '配對失敗，再試一次。';
+            }
+            
+            // 清空已翻開的卡牌並解鎖
+            flippedCards = [];
+            lockBoard = false;
+        }
+
+        /**
+         * 繪製卡牌到遊戲板
+         */
+        function renderCards() {
+            gameBoard.innerHTML = ''; // 清空遊戲板
+            
+            cards.forEach((card, index) => {
+                const cardContainer = document.createElement('div');
+                cardContainer.classList.add('card-container');
+                cardContainer.onclick = () => flipCard(index, cardElement);
+
+                const cardElement = document.createElement('div');
+                cardElement.classList.add('card');
+                
+                // 卡牌背面
+                const cardBack = document.createElement('div');
+                cardBack.classList.add('card-face', 'card-back');
+                cardBack.textContent = '🃏'; // 撲克牌圖案
+                
+                // 卡牌正面
+                const cardFront = document.createElement('div');
+                cardFront.classList.add('card-face', 'card-front');
+                cardFront.textContent = card.symbol;
+                
+                cardElement.appendChild(cardBack);
+                cardElement.appendChild(cardFront);
+                cardContainer.appendChild(cardElement);
+                gameBoard.appendChild(cardContainer);
+
+                // 如果卡牌是已配對的，則立即翻轉並標記
+                if (card.matched) {
+                    cardElement.classList.add('flipped', 'matched');
+                }
+            });
+        }
+
+        /**
+         * 初始化或重新開始遊戲
+         */
+        function startGame() {
+            // 1. 準備卡牌
+            let gameCards = [...cardSymbols, ...cardSymbols];
+            gameCards = shuffle(gameCards);
+
+            // 2. 初始化狀態
+            cards = gameCards.map(symbol => ({ symbol, matched: false }));
+            flippedCards = [];
+            matchedPairs = 0;
+            moves = 0;
+            lockBoard = false;
+
+            // 3. 更新 UI
+            movesCounter.textContent = `步數: 0`;
+            gameMessage.textContent = '點擊任一卡牌開始遊戲！';
+            discountCodeArea.classList.add('hidden');
+            
+            // 4. 渲染卡牌
+            renderCards();
+        }
+
+        /**
+         * 複製折扣碼到剪貼簿
+         */
+        function copyCode() {
+            const code = discountCodeDisplay.textContent;
+            
+            // 使用 document.execCommand('copy') 進行複製
+            const tempInput = document.createElement('input');
+            tempInput.value = code;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+
+            copyStatus.textContent = '折扣碼已成功複製！';
+            setTimeout(() => { copyStatus.textContent = ''; }, 3000);
+        }
+
+        // 首次載入時啟動遊戲
+        window.onload = startGame;
+    </script>
+</body>
+</html>
